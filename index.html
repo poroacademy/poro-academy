@@ -481,11 +481,18 @@ function send(){var q=document.getElementById('q');if(!q||AIB)return;var v=q.val
 if(!sb||!user)return aiSheet();
 AIH.push({role:'user',text:v});q.value='';var ch=document.getElementById('ch');
 ch.insertAdjacentHTML('beforeend',aiMsgH(AIH[AIH.length-1])+'<div class="msg a" id="aiw">'+x('ভাবছি…','Thinking…')+'</div>');aiScr();AIB=1;
-sb.functions.invoke('poro-ai',{body:{messages:AIH}}).then(function(r){
-if(r.error){var c=r.error.context;return ((c&&typeof c.json=='function')?c.json().catch(function(){return {}}):Promise.resolve({})).then(function(d){aiFail(d||{},c&&c.status,r.error.message)})}
-AIB=0;var d=r.data||{};if(!d.answer)return aiFail(d,200);
-AIH.push({role:'ai',text:d.answer});if(d.left!=null)AIL=d.left;
-var w=document.getElementById('aiw');if(w)w.outerHTML=aiMsgH(AIH[AIH.length-1]);aiLeftU();mathR();aiScr()}).catch(function(e){aiFail({},0,String(e))})}
+sb.auth.getSession().then(function(s){var tk=s.data&&s.data.session&&s.data.session.access_token;if(!tk)return aiFail({error:'login'},401);
+return fetch(SB_URL+'/functions/v1/poro-ai',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tk,'apikey':SB_KEY},body:JSON.stringify({messages:AIH,stream:true})}).then(function(r){
+var ct=r.headers.get('content-type')||'';
+if(!r.ok||ct.indexOf('event-stream')<0||!r.body)return r.json().catch(function(){return {}}).then(function(d){aiFail(d||{},r.status)});
+var rd=r.body.getReader(),dec=new TextDecoder(),buf='',ans='',left=null,err=null,w=document.getElementById('aiw');
+function fin(){if(err&&!ans)return aiFail(err,200);if(!ans)return aiFail({},200);AIB=0;AIH.push({role:'ai',text:ans});if(left!=null)AIL=left;
+w=document.getElementById('aiw');if(w)w.outerHTML=aiMsgH(AIH[AIH.length-1]);aiLeftU();mathR();aiScr()}
+function pump(){return rd.read().then(function(c){if(c.done)return fin();buf+=dec.decode(c.value,{stream:true});var i;
+while((i=buf.indexOf('\n\n'))>=0){var ev=buf.slice(0,i);buf=buf.slice(i+2);if(ev.indexOf('data:')!=0)continue;var j;try{j=JSON.parse(ev.slice(5))}catch(x2){continue}
+if(j.t)ans+=j.t;if(j.done&&j.left!=null)left=j.left;if(j.error)err=j}
+if(ans){w=document.getElementById('aiw');if(w){w.innerHTML=aiFmt(ans)}aiScr()}return pump()})}
+return pump()})}).catch(function(e){aiFail({},0,String(e))})}
 function aiFail(d,st,raw){AIB=0;var lastQ=AIH.pop();
 var m=d.error=='limit'?x('আজকের '+n(d.limit||30)+'টি প্রশ্নের সীমা শেষ। কাল আবার জিজ্ঞাসা করুন, অথবা শিক্ষককে WhatsApp করুন।','Today\'s limit of '+(d.limit||30)+' questions is reached. Try again tomorrow or WhatsApp your teacher.')
 :(d.error=='login')?x('আবার লগইন করে চেষ্টা করুন।','Please log in again and retry.')
